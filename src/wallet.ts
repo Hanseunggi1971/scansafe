@@ -2,8 +2,30 @@ import { transact, Web3MobileWallet } from '@solana-mobile/mobile-wallet-adapter
 import { Connection, PublicKey, VersionedTransaction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
-export const RPC = 'https://api.mainnet-beta.solana.com';
-export const connection = new Connection(RPC, 'confirmed');
+// Several public RPCs: some mobile carriers' DNS cannot resolve one or another, so we fall back in order.
+export const RPCS = [
+  'https://solana-rpc.publicnode.com',
+  'https://api.mainnet-beta.solana.com',
+  'https://solana.drpc.org',
+  'https://mainnet.helius-rpc.com/?api-key=public',
+];
+let rpcIndex = 0;
+export let connection = new Connection(RPCS[0], 'confirmed');
+
+/** Runs an RPC call, switching to the next public endpoint if the current one is unreachable. */
+export async function withRpc<T>(fn: (c: Connection) => Promise<T>): Promise<T> {
+  let lastErr: unknown;
+  for (let i = 0; i < RPCS.length; i++) {
+    try {
+      return await fn(connection);
+    } catch (e) {
+      lastErr = e;
+      rpcIndex = (rpcIndex + 1) % RPCS.length;
+      connection = new Connection(RPCS[rpcIndex], 'confirmed');
+    }
+  }
+  throw lastErr instanceof Error ? new Error(`Could not reach Solana (${lastErr.message.slice(0, 80)})`) : new Error('Could not reach Solana');
+}
 export const SOL_MINT = 'So11111111111111111111111111111111111111112';
 
 const APP_IDENTITY = { name: 'ScanSafe', uri: 'https://github.com/Hanseunggi1971/scansafe', icon: 'favicon.ico' };
@@ -31,7 +53,7 @@ export async function getHoldings(owner: PublicKey): Promise<Holding[]> {
   ];
   const out: Holding[] = [];
   for (const programId of programs) {
-    const r = await connection.getParsedTokenAccountsByOwner(owner, { programId });
+    const r = await withRpc((c) => c.getParsedTokenAccountsByOwner(owner, { programId }));
     for (const a of r.value) {
       const info: any = a.account.data.parsed?.info;
       const amount = Number(info?.tokenAmount?.uiAmount ?? 0);
@@ -81,7 +103,7 @@ export async function signScanReceipt(text: string): Promise<{ address: string; 
 }
 
 export async function getMintDecimals(mint: string): Promise<number> {
-  const r = await connection.getParsedAccountInfo(new PublicKey(mint));
+  const r = await withRpc((c) => c.getParsedAccountInfo(new PublicKey(mint)));
   const d = (r.value?.data as any)?.parsed?.info?.decimals;
   return typeof d === 'number' ? d : 9;
 }

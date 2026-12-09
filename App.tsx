@@ -88,7 +88,7 @@ function Home({ onScan, onOpen }: { onScan: () => void; onOpen: (a: string) => v
           style={s.input} value={input} onChangeText={setInput} placeholder="Paste token address" placeholderTextColor={C.dim}
           autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => submit()}
         />
-        <Pressable style={s.smallBtn} onPress={async () => { const t = await Clipboard.getStringAsync(); setInput(t); submit(t); }}>
+        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getStringAsync()).trim(); if (!t) { setErr('Clipboard is empty. Copy a token address first.'); return; } setInput(t); submit(t); }}>
           <Text style={s.smallBtnText}>Paste</Text>
         </Pressable>
       </View>
@@ -353,7 +353,7 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
 
 /* ---------------- Small parts ---------------- */
 function Stat({ label, value }: { label: string; value: string }) {
-  return <View style={s.stat}><Text style={s.statValue}>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
+  return <View style={s.stat}><Text style={s.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text><Text style={s.statLabel}>{label}</Text></View>;
 }
 function Attribution() {
   return (

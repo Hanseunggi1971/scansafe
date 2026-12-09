@@ -85,7 +85,25 @@ export function assess(info: TokenInfo, market: TokenMarket, pools: Pool[], hold
     else add({ id: 'flow', label: 'Balanced trading', level: 'good', weight: 1, detail: `${buys} buys vs ${sells} sells in 24h.` });
   }
 
-  // 9. GeckoTerminal trust score
+  // 9. Price crash in the last 24h (largest pool)
+  const mainPool = [...pools].sort((a, b) => (num(b.reserve_in_usd) ?? 0) - (num(a.reserve_in_usd) ?? 0))[0];
+  const ch24 = num(mainPool?.price_change_percentage?.h24);
+  if (ch24 !== null) {
+    if (ch24 <= -30) add({ id: 'crash', label: 'Price crashing', level: 'bad', weight: 3, detail: `Down ${Math.abs(ch24).toFixed(1)}% in 24 hours.` });
+    else if (ch24 >= 200) add({ id: 'crash', label: 'Parabolic pump', level: 'warn', weight: 2, detail: `Up ${ch24.toFixed(0)}% in 24 hours. Late buyers often get dumped on.` });
+    else if (Math.abs(ch24) >= 15) add({ id: 'crash', label: 'Very volatile', level: 'warn', weight: 1, detail: `${ch24 > 0 ? '+' : ''}${ch24.toFixed(1)}% in 24 hours.` });
+    else add({ id: 'crash', label: 'Stable price', level: 'good', weight: 1, detail: `${ch24 > 0 ? '+' : ''}${ch24.toFixed(1)}% in 24 hours.` });
+  }
+
+  // 10. Volume far above liquidity: churn, bots or wash trading
+  const vol = num(market.volume_usd?.h24);
+  if (vol !== null && liq) {
+    const turnover = vol / liq;
+    if (turnover > 20) add({ id: 'churn', label: 'Bot-like trading', level: 'bad', weight: 2, detail: `24h volume is ${turnover.toFixed(0)}x the liquidity. Typical of bots or wash trading.` });
+    else if (turnover > 5) add({ id: 'churn', label: 'Hot, fast trading', level: 'warn', weight: 1, detail: `24h volume is ${turnover.toFixed(1)}x the liquidity.` });
+  }
+
+  // 11. GeckoTerminal trust score
   const gt = num(info.gt_score);
   if (gt !== null) {
     if (gt < 30) add({ id: 'gt', label: 'Low trust score', level: 'bad', weight: 2, detail: `GT Score ${gt.toFixed(0)}/100.` });
@@ -97,9 +115,17 @@ export function assess(info: TokenInfo, market: TokenMarket, pools: Pool[], hold
   const known = checks.filter((c) => c.level !== 'unknown');
   const total = known.reduce((s, c) => s + c.weight, 0);
   const got = known.reduce((s, c) => s + (c.level === 'good' ? c.weight : c.level === 'warn' ? c.weight / 2 : 0), 0);
-  const score = total ? Math.round((got / total) * 100) : 0;
-  const hardFail = checks.some((c) => c.id === 'honeypot' && c.level === 'bad');
-  const level: Level = hardFail || score < 45 ? 'bad' : score < 75 ? 'warn' : 'good';
+  let score = total ? Math.round((got / total) * 100) : 0;
+  const isBad = (id: string) => checks.some((c) => c.id === id && c.level === 'bad');
+  const isWarnOrBad = (id: string) => checks.some((c) => c.id === id && (c.level === 'bad' || c.level === 'warn'));
+  // Deal-breakers override the average: one fatal flaw is enough.
+  const hardFail = isBad('honeypot') || isBad('freeze') || (isBad('liq') && isBad('age'));
+  const badCount = checks.filter((c) => c.level === 'bad').length;
+  // A token can only be called lower risk if liquidity is real, the pool is not new, and nothing is badly wrong.
+  const capAtCaution = badCount > 0 || isWarnOrBad('liq') || isWarnOrBad('age');
+  const level: Level = hardFail || score < 45 || badCount >= 3 ? 'bad' : score < 75 || capAtCaution ? 'warn' : 'good';
+  if (level === 'bad' && score > 44) score = 44;
+  if (level === 'warn' && score > 74) score = 74;
   const headline =
     level === 'good' ? 'Looks reasonable. Still only risk what you can lose.'
     : level === 'warn' ? 'Proceed with care. Some red flags.'
