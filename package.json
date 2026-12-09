@@ -3,7 +3,11 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@solana-mobile/mobile-wallet-adapter-protocol-web3js": "^3.0.2",
+    "@solana/web3.js": "^1.99.0",
     "expo": "~58.1.2",
+    "expo-camera": "^58.0.14",
+    "expo-notifications": "^58.1.11",
     "expo-status-bar": "~58.0.6",
     "react": "19.3.0",
     "react-native": "0.88.2"
