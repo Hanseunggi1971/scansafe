@@ -7,7 +7,7 @@ import {
 } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
 import {
-  ApiError, getTokenInfo, getTokenMarket, getTokensMulti, getTopHolders, getTrendingPools, hasProKey, num, Pool, TokenInfo, TokenMarket, TrendingPool,
+  ApiError, getTokenInfo, getWalletBalances, getTokenMarket, getTokensMulti, getTopHolders, getTrendingPools, hasProKey, num, Pool, TokenInfo, TokenMarket, TrendingPool,
 } from './src/coingecko';
 import { assess, Level, priceGap, usd, Verdict } from './src/risk';
 import {
@@ -302,18 +302,31 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [total, setTotal] = useState<number | null>(null);
   const load = useCallback(async (w: PublicKey) => {
     setBusy(true); setErr(null);
     try {
-      const holdings = await getHoldings(w);
-      const meta = holdings.length ? await getTokensMulti(holdings.map((h) => h.mint)) : {};
-      const r: Row[] = holdings.map((h) => {
-        const m = meta[h.mint];
-        return { mint: h.mint, amount: h.amount, name: m?.name ?? 'Unknown token', symbol: m?.symbol ?? '?', valueUsd: m?.price != null ? m.price * h.amount : null, reserve: m?.reserve ?? null };
-      });
-      r.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
-      setRows(r);
-    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+      // 1st choice: Coingecko wallet balances (one call, includes value and liquidity).
+      const cg = await getWalletBalances(w.toBase58());
+      setTotal(cg.totalUsd);
+      setRows(cg.balances.filter((b) => b.tokenType !== 'native').map((b) => ({
+        mint: b.address, amount: b.balance ?? 0, name: b.name, symbol: b.symbol, valueUsd: b.valueUsd, reserve: b.reserveUsd,
+      })));
+    } catch (cgErr: any) {
+      // Fallback: read balances from Solana RPC / Jupiter, then price them with Coingecko.
+      try {
+        const holdings = await getHoldings(w);
+        const meta = holdings.length ? await getTokensMulti(holdings.map((h) => h.mint)) : {};
+        const r: Row[] = holdings.map((h) => {
+          const m = meta[h.mint];
+          return { mint: h.mint, amount: h.amount, name: m?.name ?? 'Unknown token', symbol: m?.symbol ?? '?', valueUsd: m?.price != null ? m.price * h.amount : null, reserve: m?.reserve ?? null };
+        });
+        r.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
+        setRows(r);
+      } catch (e: any) {
+        setErr(`Could not load wallet. ${cgErr?.message ?? ''} / ${e.message}`);
+      }
+    } finally { setBusy(false); }
   }, []);
 
   useEffect(() => { if (wallet) load(wallet); }, [wallet, load]);
@@ -328,6 +341,8 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
         </Pressable>
       )}
       {wallet && <Text style={s.dim} selectable>{wallet.toBase58()}</Text>}
+      {total !== null && <Text style={[s.h2, { marginTop: 12 }]}>Total value {usd(total)}</Text>}
+      {rows && rows.length > 0 && <Text style={s.dim}>{rows.filter((r) => r.reserve !== null && r.reserve < 10_000).length} risky (thin liquidity) · {rows.filter((r) => r.reserve === null).length} unknown</Text>}
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 16 }} />}
       {err && <Text style={s.err}>{err}</Text>}
       {rows && rows.length === 0 && <Text style={s.sub}>No SPL tokens found in this wallet.</Text>}

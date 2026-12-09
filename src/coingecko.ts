@@ -104,4 +104,21 @@ export function num(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+export type WalletBalance = {
+  address: string; name: string; symbol: string; tokenType: string;
+  balance: number | null; valueUsd: number | null; reserveUsd: number | null; change24h: number | null;
+};
+
+/** All tokens a Solana wallet holds, with USD value and liquidity, in one call (Analyst plan). */
+export async function getWalletBalances(wallet: string): Promise<{ totalUsd: number | null; balances: WalletBalance[] }> {
+  const j = await get(`/onchain/wallets/${wallet}/balances?networks=${NETWORK}&per_page=100`);
+  const a = j.data.attributes;
+  const balances: WalletBalance[] = (a.balances ?? []).map((b: any) => ({
+    address: b.address, name: b.name ?? 'Unknown token', symbol: b.symbol ?? '?', tokenType: b.token_type,
+    balance: num(b.balance) ?? (num(b.balance_raw) !== null && typeof b.decimals === 'number' ? Number(b.balance_raw) / 10 ** b.decimals : null),
+    valueUsd: num(b.value_usd), reserveUsd: num(b.total_reserve_in_usd), change24h: num(b.h24_price_change_percentage),
+  }));
+  return { totalUsd: num(a.total_value_usd), balances };
+}
+
 export const hasProKey = !!KEY;
