@@ -211,7 +211,7 @@ function Report({ address, onBack }: { address: string; onBack: () => void }) {
       ))}
       {data.holdersNote && <Text style={s.dim}>{data.holdersNote}</Text>}
 
-      <SafeBuy address={address} price={price} verdict={verdict} />
+      <SafeBuy address={address} price={price} verdict={verdict} decimals={(info as any).decimals} />
 
       <Pressable
         style={[s.btnOutline, { marginTop: 12 }]}
@@ -236,7 +236,7 @@ function Report({ address, onBack }: { address: string; onBack: () => void }) {
 }
 
 /** Quote via Jupiter, compare with the Coingecko price, and block the trade if the gap or risk is too high. */
-function SafeBuy({ address, price, verdict }: { address: string; price: number | null; verdict: Verdict }) {
+function SafeBuy({ address, price, verdict, decimals }: { address: string; price: number | null; verdict: Verdict; decimals?: number }) {
   const [amount, setAmount] = useState('0.01');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [gap, setGap] = useState<number | null>(null);
@@ -249,7 +249,7 @@ function SafeBuy({ address, price, verdict }: { address: string; price: number |
     try {
       const sol = Number(amount);
       if (!(sol > 0)) throw new Error('Enter an amount of SOL');
-      const [dec, solPrice] = await Promise.all([getMintDecimals(address), getTokenMarket('So11111111111111111111111111111111111111112')]);
+      const [dec, solPrice] = await Promise.all([decimals ?? getMintDecimals(address), getTokenMarket('So11111111111111111111111111111111111111112')]);
       const q = await getQuote(address, sol, dec);
       setQuote(q);
       const sp = num(solPrice.market.price_usd);

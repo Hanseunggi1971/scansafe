@@ -123,7 +123,7 @@ export function assess(info: TokenInfo, market: TokenMarket, pools: Pool[], hold
   const badCount = checks.filter((c) => c.level === 'bad').length;
   // A token can only be called lower risk if liquidity is real, the pool is not new, and nothing is badly wrong.
   const capAtCaution = badCount > 0 || isWarnOrBad('liq') || isWarnOrBad('age');
-  const level: Level = hardFail || score < 45 || badCount >= 3 ? 'bad' : score < 75 || capAtCaution ? 'warn' : 'good';
+  const level: Level = hardFail || score < 45 || badCount >= 2 ? 'bad' : score < 75 || capAtCaution ? 'warn' : 'good';
   if (level === 'bad' && score > 44) score = 44;
   if (level === 'warn' && score > 74) score = 74;
   const headline =

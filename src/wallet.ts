@@ -45,8 +45,20 @@ export async function connectWallet(): Promise<PublicKey> {
 
 export type Holding = { mint: string; amount: number };
 
-/** Reads the SPL token balances of a wallet straight from Solana. */
+/** Reads the SPL token balances of a wallet. Tries Solana RPC first, then Jupiter's holdings API. */
 export async function getHoldings(owner: PublicKey): Promise<Holding[]> {
+  try {
+    return await getHoldingsRpc(owner);
+  } catch (rpcErr) {
+    try {
+      return await getHoldingsJupiter(owner);
+    } catch {
+      throw rpcErr;
+    }
+  }
+}
+
+async function getHoldingsRpc(owner: PublicKey): Promise<Holding[]> {
   const programs = [
     new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA'),
     new PublicKey('TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'),
@@ -59,6 +71,19 @@ export async function getHoldings(owner: PublicKey): Promise<Holding[]> {
       const amount = Number(info?.tokenAmount?.uiAmount ?? 0);
       if (amount > 0) out.push({ mint: info.mint, amount });
     }
+  }
+  return out;
+}
+
+async function getHoldingsJupiter(owner: PublicKey): Promise<Holding[]> {
+  const r = await fetch(`https://lite-api.jup.ag/ultra/v1/holdings/${owner.toBase58()}`);
+  if (!r.ok) throw new Error(`Jupiter holdings ${r.status}`);
+  const j = await r.json();
+  const out: Holding[] = [];
+  for (const [mint, accounts] of Object.entries<any>(j.tokens ?? {})) {
+    const list = Array.isArray(accounts) ? accounts : [accounts];
+    const amount = list.reduce((sum: number, a: any) => sum + Number(a?.uiAmount ?? 0), 0);
+    if (amount > 0) out.push({ mint, amount });
   }
   return out;
 }
