@@ -1,4 +1,3 @@
-import { transact, Web3MobileWallet } from '@solana-mobile/mobile-wallet-adapter-protocol-web3js';
 import { Connection, PublicKey, VersionedTransaction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 
@@ -27,21 +26,6 @@ export async function withRpc<T>(fn: (c: Connection) => Promise<T>): Promise<T> 
   throw lastErr instanceof Error ? new Error(`Could not reach Solana (${lastErr.message.slice(0, 80)})`) : new Error('Could not reach Solana');
 }
 export const SOL_MINT = 'So11111111111111111111111111111111111111112';
-
-const APP_IDENTITY = { name: 'ScanSafe', uri: 'https://github.com/Hanseunggi1971/scansafe', icon: 'favicon.ico' };
-
-let authToken: string | undefined;
-
-async function authorize(wallet: Web3MobileWallet): Promise<PublicKey> {
-  const res = await wallet.authorize({ chain: 'solana:mainnet', identity: APP_IDENTITY, auth_token: authToken });
-  authToken = res.auth_token;
-  return new PublicKey(Buffer.from(res.accounts[0].address, 'base64'));
-}
-
-/** Opens the user's wallet (Phantom, Solflare, Seed Vault…) through Mobile Wallet Adapter. */
-export async function connectWallet(): Promise<PublicKey> {
-  return transact(authorize);
-}
 
 export type Holding = { mint: string; amount: number };
 
@@ -100,31 +84,16 @@ export async function getQuote(outputMint: string, solAmount: number, outDecimal
   return { inAmount: Number(q.inAmount) / 1e9, outAmount: Number(q.outAmount) / 10 ** outDecimals, priceImpactPct: Number(q.priceImpactPct) * 100, raw: q };
 }
 
-/** Builds the swap with Jupiter, then asks the wallet to sign and send it. Returns the signature. */
-export async function executeSwap(quote: Quote): Promise<string> {
-  return transact(async (wallet) => {
-    const owner = await authorize(wallet);
-    const r = await fetch('https://lite-api.jup.ag/swap/v1/swap', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ quoteResponse: quote.raw, userPublicKey: owner.toBase58(), dynamicComputeUnitLimit: true }),
-    });
-    if (!r.ok) throw new Error(`Swap build failed (Jupiter ${r.status})`);
-    const { swapTransaction } = await r.json();
-    const tx = VersionedTransaction.deserialize(Buffer.from(swapTransaction, 'base64'));
-    const [sig] = await wallet.signAndSendTransactions({ transactions: [tx] });
-    return sig;
+/** Asks Jupiter to build the swap for this owner. The wallet then signs it through Mobile Wallet Adapter. */
+export async function buildSwapTransaction(quote: Quote, owner: PublicKey): Promise<VersionedTransaction> {
+  const r = await fetch('https://lite-api.jup.ag/swap/v1/swap', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ quoteResponse: quote.raw, userPublicKey: owner.toBase58(), dynamicComputeUnitLimit: true }),
   });
-}
-
-/** Signs a short "I checked this token" note with the wallet — a verifiable scan receipt. */
-export async function signScanReceipt(text: string): Promise<{ address: string; signature: string }> {
-  return transact(async (wallet) => {
-    const owner = await authorize(wallet);
-    const [signed] = await wallet.signMessages({ addresses: [owner.toBase58()], payloads: [new Uint8Array(Buffer.from(text, 'utf8'))] });
-    const sig = Buffer.from(signed.slice(signed.length - 64)).toString('base64');
-    return { address: owner.toBase58(), signature: sig };
-  });
+  if (!r.ok) throw new Error(`Swap build failed (Jupiter ${r.status})`);
+  const { swapTransaction } = await r.json();
+  return VersionedTransaction.deserialize(new Uint8Array(Buffer.from(swapTransaction, 'base64')));
 }
 
 export async function getMintDecimals(mint: string): Promise<number> {

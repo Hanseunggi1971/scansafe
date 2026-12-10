@@ -1,18 +1,21 @@
 import { StatusBar } from 'expo-status-bar';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import * as Clipboard from 'expo-clipboard';
+import Clipboard from '@react-native-clipboard/clipboard';
+import { useMobileWallet } from '@wallet-ui/react-native-web3js';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Linking, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { PublicKey } from '@solana/web3.js';
+import { Buffer } from 'buffer';
 import {
   ApiError, getTokenInfo, getWalletBalances, getTokenMarket, getTokensMulti, getTopHolders, getTrendingPools, hasProKey, num, Pool, TokenInfo, TokenMarket, TrendingPool,
-} from './src/coingecko';
-import { assess, Level, priceGap, usd, Verdict } from './src/risk';
+} from '@/src/coingecko';
+import { assess, Level, priceGap, usd, Verdict } from '@/src/risk';
 import {
-  connectWallet, executeSwap, extractAddress, getHoldings, getMintDecimals, getQuote, isSolanaAddress, Quote, signScanReceipt,
-} from './src/wallet';
+  buildSwapTransaction, extractAddress, getHoldings, getMintDecimals, getQuote, isSolanaAddress, Quote,
+} from '@/src/wallet';
 
 type Screen = { name: 'home' } | { name: 'scan' } | { name: 'report'; address: string } | { name: 'wallet' };
 
@@ -23,9 +26,10 @@ const C = {
 const levelColor = (l: Level) => C[l];
 const levelIcon = (l: Level) => (l === 'good' ? '✓' : l === 'warn' ? '!' : l === 'bad' ? '✕' : '?');
 
-export default function App() {
+export function ScanSafeApp() {
   const [screen, setScreen] = useState<Screen>({ name: 'home' });
-  const [wallet, setWallet] = useState<PublicKey | null>(null);
+  const mw = useMobileWallet();
+  const wallet = mw.account?.publicKey ?? null;
   const go = (s: Screen) => setScreen(s);
 
   return (
@@ -42,7 +46,7 @@ export default function App() {
       {screen.name === 'home' && <Home onScan={() => go({ name: 'scan' })} onOpen={(a) => go({ name: 'report', address: a })} />}
       {screen.name === 'scan' && <Scanner onBack={() => go({ name: 'home' })} onFound={(a) => go({ name: 'report', address: a })} />}
       {screen.name === 'report' && <Report address={screen.address} onBack={() => go({ name: 'home' })} />}
-      {screen.name === 'wallet' && <Wallet wallet={wallet} setWallet={setWallet} onOpen={(a) => go({ name: 'report', address: a })} />}
+      {screen.name === 'wallet' && <Wallet wallet={wallet} onConnect={async () => { await mw.connect(); }} onDisconnect={async () => { await mw.disconnect(); }} onOpen={(a) => go({ name: 'report', address: a })} />}
     </SafeAreaView>
   );
 }
@@ -65,7 +69,7 @@ function Home({ onScan, onOpen }: { onScan: () => void; onOpen: (a: string) => v
       setRefreshing(false);
     }
   }, []);
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { void Promise.resolve().then(load); }, [load]);
 
   const submit = (v = input) => {
     const a = extractAddress(v);
@@ -88,7 +92,7 @@ function Home({ onScan, onOpen }: { onScan: () => void; onOpen: (a: string) => v
           style={s.input} value={input} onChangeText={setInput} placeholder="Paste token address" placeholderTextColor={C.dim}
           autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => submit()}
         />
-        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getStringAsync()).trim(); if (!t) { setErr('Clipboard is empty. Copy a token address first.'); return; } setInput(t); submit(t); }}>
+        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getString()).trim(); if (!t) { setErr('Clipboard is empty. Copy a token address first.'); return; } setInput(t); submit(t); }}>
           <Text style={s.smallBtnText}>Paste</Text>
         </Pressable>
       </View>
@@ -152,6 +156,7 @@ function Scanner({ onBack, onFound }: { onBack: () => void; onFound: (a: string)
 type ReportData = { info: TokenInfo; market: TokenMarket; pools: Pool[]; verdict: Verdict; holdersNote?: string };
 
 function Report({ address, onBack }: { address: string; onBack: () => void }) {
+  const mw = useMobileWallet();
   const [data, setData] = useState<ReportData | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -218,8 +223,10 @@ function Report({ address, onBack }: { address: string; onBack: () => void }) {
         onPress={async () => {
           try {
             const text = `ScanSafe receipt\nToken: ${address}\nScore: ${verdict.score}/100 (${verdict.level})\nTime: ${new Date().toISOString()}`;
-            const r = await signScanReceipt(text);
-            setReceipt(`Signed by ${short(r.address)} · ${r.signature.slice(0, 16)}…`);
+            const account = mw.account ?? (await mw.connect());
+            const signed = await mw.signMessages(new TextEncoder().encode(text));
+            const sig = Buffer.from(signed.slice(signed.length - 64)).toString('base64');
+            setReceipt(`Signed by ${short(account.publicKey.toBase58())} · ${sig.slice(0, 16)}…`);
           } catch (e: any) { setReceipt(`Not signed: ${e.message}`); }
         }}
       >
@@ -237,6 +244,7 @@ function Report({ address, onBack }: { address: string; onBack: () => void }) {
 
 /** Quote via Jupiter, compare with the Coingecko price, and block the trade if the gap or risk is too high. */
 function SafeBuy({ address, price, verdict, decimals }: { address: string; price: number | null; verdict: Verdict; decimals?: number }) {
+  const mw = useMobileWallet();
   const [amount, setAmount] = useState('0.01');
   const [quote, setQuote] = useState<Quote | null>(null);
   const [gap, setGap] = useState<number | null>(null);
@@ -282,7 +290,13 @@ function SafeBuy({ address, price, verdict, decimals }: { address: string; price
             style={[s.btn, { marginTop: 10, opacity: blockedByRisk || tooWide ? 0.4 : 1 }]}
             onPress={async () => {
               setBusy(true);
-              try { const sig = await executeSwap(quote); setStatus(`Sent ✓ ${short(sig)}`); } catch (e: any) { setStatus(e.message); } finally { setBusy(false); }
+              try {
+                const account = mw.account ?? (await mw.connect());
+                const tx = await buildSwapTransaction(quote, account.publicKey);
+                const { context: { slot } } = await mw.connection.getLatestBlockhashAndContext();
+                const sig = await mw.signAndSendTransactions(tx, slot);
+                setStatus(`Sent ✓ ${short(String(sig))}`);
+              } catch (e: any) { setStatus(e.message); } finally { setBusy(false); }
             }}
           >
             <Text style={s.btnText}>Buy with wallet</Text>
@@ -297,7 +311,7 @@ function SafeBuy({ address, price, verdict, decimals }: { address: string; price
 /* ---------------- Wallet ---------------- */
 type Row = { mint: string; amount: number; name: string; symbol: string; valueUsd: number | null; reserve: number | null };
 
-function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWallet: (w: PublicKey) => void; onOpen: (a: string) => void }) {
+function Wallet({ wallet, onConnect, onDisconnect, onOpen }: { wallet: PublicKey | null; onConnect: () => Promise<void>; onDisconnect: () => Promise<void>; onOpen: (a: string) => void }) {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -331,7 +345,10 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
 
   const [viewing, setViewing] = useState<PublicKey | null>(null);
   const [lookup, setLookup] = useState('');
-  useEffect(() => { if (wallet) { setViewing(wallet); load(wallet); } }, [wallet, load]);
+  useEffect(() => {
+    if (!wallet) return;
+    void Promise.resolve().then(() => { setViewing(wallet); return load(wallet); });
+  }, [wallet, load]);
   const inspect = (v: string) => {
     const t = v.trim();
     if (!isSolanaAddress(t)) { setErr('That does not look like a Solana wallet address.'); return; }
@@ -344,7 +361,7 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
       <Text style={s.h1}>Check a wallet</Text>
       <Text style={s.sub}>Connect your wallet to find risky tokens you already hold. Read-only: nothing is signed.</Text>
       {!wallet && (
-        <Pressable style={s.bigBtn} onPress={async () => { try { setWallet(await connectWallet()); } catch (e: any) { setErr(e.message); } }}>
+        <Pressable style={s.bigBtn} onPress={async () => { try { await onConnect(); } catch (e: any) { setErr(e.message); } }}>
           <Text style={s.bigBtnText}>Connect wallet</Text>
         </Pressable>
       )}
@@ -354,11 +371,12 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
           style={s.input} value={lookup} onChangeText={setLookup} placeholder="Paste wallet address" placeholderTextColor={C.dim}
           autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => inspect(lookup)}
         />
-        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getStringAsync()).trim(); setLookup(t); inspect(t); }}>
+        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getString()).trim(); setLookup(t); inspect(t); }}>
           <Text style={s.smallBtnText}>Paste</Text>
         </Pressable>
         <Pressable style={s.smallBtn} onPress={() => inspect(lookup)}><Text style={s.smallBtnText}>Check</Text></Pressable>
       </View>
+      {wallet && <Pressable onPress={() => onDisconnect().catch(() => {})}><Text style={[s.link, { marginTop: 8 }]}>Disconnect wallet</Text></Pressable>}
       {viewing && <Text style={[s.dim, { marginTop: 12 }]} selectable>{viewing.equals(wallet ?? PublicKey.default) ? 'Your wallet · ' : 'Viewing · '}{viewing.toBase58()}</Text>}
       {total !== null && <Text style={[s.h2, { marginTop: 12 }]}>Total value {usd(total)}</Text>}
       {rows && rows.length > 0 && <Text style={s.dim}>{rows.filter((r) => r.reserve !== null && r.reserve < 10_000).length} risky (thin liquidity) · {rows.filter((r) => r.reserve === null).length} unknown</Text>}
@@ -399,7 +417,7 @@ function Attribution() {
 const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg, paddingTop: 28 },
+  root: { flex: 1, backgroundColor: C.bg },
   topbar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.line },
   logo: { color: C.text, fontSize: 22, fontWeight: '800' },
   walletPill: { borderWidth: 1, borderColor: C.purple, borderRadius: 20, paddingHorizontal: 12, paddingVertical: 6 },

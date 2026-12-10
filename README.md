@@ -2,7 +2,9 @@
 
 **ScanSafe is a native Android app for Solana Seeker.** Point the camera at a token QR code (or paste an address) and get a plain-language safety verdict in seconds. Every number comes straight from the Coingecko API. Before you buy, ScanSafe checks the Jupiter quote against the Coingecko market price and blocks the trade if the token is high risk or the quote is too far from the market.
 
-Built for the **Long Tail hackathon (Coingecko API × Superteam) — Seeker Mobile Apps track**.
+Built for the **Long Tail hackathon (Coingecko API × Superteam) — Seeker Mobile Apps track**, starting from the official Solana Mobile template **`expo-web3js-minimal`** (`npx solana-mobile@latest create`).
+
+**Download the APK:** [latest release](https://github.com/Hanseunggi1971/scansafe/releases/latest)
 
 | Home | High-risk verdict | Caution verdict | Wallet check |
 |---|---|---|---|
@@ -55,12 +57,14 @@ Coingecko data drives every screen. ScanSafe uses the **onchain (GeckoTerminal) 
 
 The SOL price used by Safe Buy also comes from Coingecko. All data is attributed in the app ("Data by Coingecko API").
 
-## How Solana is used
+**No API key in the APK.** The app calls Coingecko through a tiny proxy in [`/proxy`](proxy), a Vercel function. The proxy adds the key on the server and forwards only the read-only endpoints above.
 
-- **Mobile Wallet Adapter 3.0** (`@solana-mobile/mobile-wallet-adapter-protocol-web3js`) connects to Phantom, Solflare or Seed Vault on the device.
-  - `authorize` on `solana:mainnet` to connect.
-  - `signAndSendTransactions` to send the Safe Buy swap, a versioned transaction built by Jupiter.
-  - `signMessages` for the signed scan receipt.
+## How Solana Mobile is used
+
+- **Mobile Wallet Adapter** through the template's `MobileWalletProvider` / `useMobileWallet` (`@wallet-ui/react-native-web3js`), on `solana:mainnet`. It works with Phantom, Solflare, Seed Vault or the Fake Wallet.
+  - `connect` (MWA authorize) for Connect wallet and the wallet check.
+  - `signAndSendTransactions` sends the Safe Buy swap, a versioned transaction built by Jupiter.
+  - `signMessages` signs the scan receipt.
 - **Solana mainnet data.** Token decimals and parsed token accounts are read over RPC. There is a fallback list of public RPCs, then Jupiter holdings, so the wallet check still works when one host is unreachable.
 - **Jupiter** (`lite-api.jup.ag/swap/v1`) provides swap routing and quotes.
 
@@ -79,20 +83,25 @@ The SOL price used by Safe Buy also comes from Coingecko. All data is attributed
 ```bash
 git clone https://github.com/Hanseunggi1971/scansafe && cd scansafe
 npm ci
-cp .env.example .env        # then put your Coingecko API key in .env
+cp .env.example .env        # EXPO_PUBLIC_API_BASE = your proxy URL (no key in the app)
 npx expo prebuild --platform android
 cd android && ./gradlew assembleRelease
 ```
 
-Every push to `main` builds a release APK in GitHub Actions (`.github/workflows/android-apk.yml`) and publishes it as a GitHub release. The API key is injected from the `COINGECKO_API_KEY` repository secret at build time and is **never committed**.
+Proxy: deploy the `proxy/` folder to Vercel (root directory `proxy`) and set `COINGECKO_API_KEY` as an environment variable there.
 
-**Stack:** Expo SDK 58 · React Native 0.88 · TypeScript · expo-camera (QR) · Mobile Wallet Adapter 3.0 · @solana/web3.js · Jupiter swap API · Coingecko API (onchain).
+Every push to `main` builds a release APK in GitHub Actions (`.github/workflows/android-apk.yml`) and publishes it as a GitHub release. The APK contains no API key.
+
+**Stack:** Solana Mobile `expo-web3js-minimal` template · Expo SDK 58 · React Native 0.88 · TypeScript · expo-router · expo-camera (QR) · Mobile Wallet Adapter (`@wallet-ui/react-native-web3js`) · @solana/web3.js · Jupiter swap API · Coingecko API (onchain) through a Vercel proxy.
 
 ```
-App.tsx            screens: Home, Scanner, Report (+ Safe Buy), Wallet
-src/coingecko.ts   Coingecko API client
-src/risk.ts        the 11 checks and the verdict rules (pure functions)
-src/wallet.ts      Mobile Wallet Adapter, Jupiter quote/swap, RPC fallbacks, QR parsing
+app/                       expo-router entry (from the template)
+components/app-providers   MobileWalletProvider + network (from the template)
+components/scansafe-app    screens: Home, Scanner, Report (+ Safe Buy), Wallet
+src/coingecko.ts           Coingecko API client (via proxy)
+src/risk.ts                the 11 checks and the verdict rules (pure functions)
+src/wallet.ts              Jupiter quote/swap builder, RPC fallbacks, QR parsing
+proxy/api/cg.js            Vercel function that holds the API key
 ```
 
 ## Built during the hackathon

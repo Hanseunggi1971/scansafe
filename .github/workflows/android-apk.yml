@@ -17,8 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # Injected at build time only. Never committed to the repo.
-      EXPO_PUBLIC_COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      # The app contains no API key. It talks to our proxy, which holds the key on the server.
+      EXPO_PUBLIC_API_BASE: https://scansafe-proxy.vercel.app/api/v3
     steps:
       - uses: actions/checkout@v4
 

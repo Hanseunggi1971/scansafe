@@ -36,10 +36,12 @@ yarn-error.*
 # typescript
 *.tsbuildinfo
 
+app-example
+
 # generated native folders
 /ios
 /android
 
-# local env
+# local env (never commit keys)
 .env
-.env.local
+proxy/.env

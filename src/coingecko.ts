@@ -1,9 +1,9 @@
 // Thin client for the Coingecko API (onchain / GeckoTerminal data).
-// The key is injected at build time from a GitHub Actions secret and is never committed.
+// The app never holds an API key: every call goes through our small proxy (see /proxy),
+// which adds the key on the server and only forwards the read-only onchain endpoints we use.
 
-const KEY: string = process.env.EXPO_PUBLIC_COINGECKO_API_KEY ?? '';
-const BASE = KEY ? 'https://pro-api.coingecko.com/api/v3' : 'https://api.coingecko.com/api/v3';
-const HEADER: Record<string, string> = KEY ? { 'x-cg-pro-api-key': KEY } : {};
+const BASE: string = process.env.EXPO_PUBLIC_API_BASE ?? 'https://scansafe-proxy.vercel.app/api/v3';
+const HEADER: Record<string, string> = {};
 export const NETWORK = 'solana';
 
 export class ApiError extends Error {
@@ -121,4 +121,4 @@ export async function getWalletBalances(wallet: string): Promise<{ totalUsd: num
   return { totalUsd: num(a.total_value_usd), balances };
 }
 
-export const hasProKey = !!KEY;
+export const hasProKey = true;
