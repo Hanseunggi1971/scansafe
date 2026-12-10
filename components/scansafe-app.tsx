@@ -410,8 +410,8 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 function Attribution() {
   return (
-    <Pressable onPress={() => Linking.openURL('https://www.coingecko.com/en/api')}>
-      <Text style={s.attr}>Data by Coingecko API{hasProKey ? '' : ' (public tier)'}</Text>
+    <Pressable onPress={() => Linking.openURL('https://www.coingecko.com/en/api/')}>
+      <Text style={s.attr}>Powered by Coingecko API</Text>
     </Pressable>
   );
 }

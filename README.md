@@ -55,7 +55,7 @@ Coingecko data drives every screen. ScanSafe uses the **onchain (GeckoTerminal) 
 | `GET /onchain/wallets/{address}/balances?networks=solana` | Wallet check: every holding with USD value and liquidity in one call (Analyst plan) |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}` | Fallback pricing for wallet holdings |
 
-The SOL price used by Safe Buy also comes from Coingecko. All data is attributed in the app ("Data by Coingecko API").
+The SOL price used by Safe Buy also comes from Coingecko. All data is attributed in the app with "Powered by Coingecko API", linked to coingecko.com/en/api, following the Coingecko attribution guide.
 
 **No API key in the APK.** The app calls Coingecko through a tiny proxy in [`/proxy`](proxy), a Vercel function. The proxy adds the key on the server and forwards only the read-only endpoints above.
 
@@ -113,4 +113,4 @@ This whole project was built from 9 December 2026 onwards, during the Long Tail 
 ScanSafe gives risk signals, not financial advice. A good score does not mean a token is safe, and you can still lose money. Only risk what you can afford to lose.
 
 ---
-Data by [Coingecko API](https://www.coingecko.com/en/api).
+Powered by [Coingecko API](https://www.coingecko.com/en/api/).
