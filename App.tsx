@@ -329,18 +329,37 @@ function Wallet({ wallet, setWallet, onOpen }: { wallet: PublicKey | null; setWa
     } finally { setBusy(false); }
   }, []);
 
-  useEffect(() => { if (wallet) load(wallet); }, [wallet, load]);
+  const [viewing, setViewing] = useState<PublicKey | null>(null);
+  const [lookup, setLookup] = useState('');
+  useEffect(() => { if (wallet) { setViewing(wallet); load(wallet); } }, [wallet, load]);
+  const inspect = (v: string) => {
+    const t = v.trim();
+    if (!isSolanaAddress(t)) { setErr('That does not look like a Solana wallet address.'); return; }
+    const pk = new PublicKey(t);
+    setViewing(pk); setRows(null); setTotal(null); load(pk);
+  };
 
   return (
     <ScrollView contentContainerStyle={s.pad}>
-      <Text style={s.h1}>Check my wallet</Text>
+      <Text style={s.h1}>Check a wallet</Text>
       <Text style={s.sub}>Connect your wallet to find risky tokens you already hold. Read-only: nothing is signed.</Text>
       {!wallet && (
         <Pressable style={s.bigBtn} onPress={async () => { try { setWallet(await connectWallet()); } catch (e: any) { setErr(e.message); } }}>
           <Text style={s.bigBtnText}>Connect wallet</Text>
         </Pressable>
       )}
-      {wallet && <Text style={s.dim} selectable>{wallet.toBase58()}</Text>}
+      <Text style={[s.dim, { marginTop: 4, marginBottom: 6 }]}>Or check any wallet by address (read-only):</Text>
+      <View style={s.row}>
+        <TextInput
+          style={s.input} value={lookup} onChangeText={setLookup} placeholder="Paste wallet address" placeholderTextColor={C.dim}
+          autoCapitalize="none" autoCorrect={false} onSubmitEditing={() => inspect(lookup)}
+        />
+        <Pressable style={s.smallBtn} onPress={async () => { const t = (await Clipboard.getStringAsync()).trim(); setLookup(t); inspect(t); }}>
+          <Text style={s.smallBtnText}>Paste</Text>
+        </Pressable>
+        <Pressable style={s.smallBtn} onPress={() => inspect(lookup)}><Text style={s.smallBtnText}>Check</Text></Pressable>
+      </View>
+      {viewing && <Text style={[s.dim, { marginTop: 12 }]} selectable>{viewing.equals(wallet ?? PublicKey.default) ? 'Your wallet · ' : 'Viewing · '}{viewing.toBase58()}</Text>}
       {total !== null && <Text style={[s.h2, { marginTop: 12 }]}>Total value {usd(total)}</Text>}
       {rows && rows.length > 0 && <Text style={s.dim}>{rows.filter((r) => r.reserve !== null && r.reserve < 10_000).length} risky (thin liquidity) · {rows.filter((r) => r.reserve === null).length} unknown</Text>}
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 16 }} />}
