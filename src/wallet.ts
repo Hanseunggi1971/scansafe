@@ -19,6 +19,7 @@ export async function withRpc<T>(fn: (c: Connection) => Promise<T>): Promise<T> 
       return await fn(connection);
     } catch (e) {
       lastErr = e;
+      await new Promise((r) => setTimeout(r, 500));
       rpcIndex = (rpcIndex + 1) % RPCS.length;
       connection = new Connection(RPCS[rpcIndex], 'confirmed');
     }

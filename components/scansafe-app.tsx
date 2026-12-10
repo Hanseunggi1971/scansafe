@@ -338,7 +338,7 @@ function Wallet({ wallet, onConnect, onDisconnect, onOpen }: { wallet: PublicKey
         r.sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
         setRows(r);
       } catch (e: any) {
-        setErr(`Could not load wallet. ${cgErr?.message ?? ''} / ${e.message}`);
+        setErr(`Could not load the wallet. Check your connection and tap Retry. (${cgErr?.message ?? e.message})`);
       }
     } finally { setBusy(false); }
   }, []);
@@ -382,6 +382,7 @@ function Wallet({ wallet, onConnect, onDisconnect, onOpen }: { wallet: PublicKey
       {rows && rows.length > 0 && <Text style={s.dim}>{rows.filter((r) => r.reserve !== null && r.reserve < 10_000).length} risky (thin liquidity) · {rows.filter((r) => r.reserve === null).length} unknown</Text>}
       {busy && <ActivityIndicator color={C.accent} style={{ marginTop: 16 }} />}
       {err && <Text style={s.err}>{err}</Text>}
+      {err && viewing && !busy && <Pressable style={[s.btnOutline, { marginTop: 4 }]} onPress={() => load(viewing)}><Text style={s.btnOutlineText}>Retry</Text></Pressable>}
       {rows && rows.length === 0 && <Text style={s.sub}>No SPL tokens found in this wallet.</Text>}
       {rows?.map((r) => {
         const thin = r.reserve !== null && r.reserve < 10_000;

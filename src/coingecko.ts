@@ -12,8 +12,26 @@ export class ApiError extends Error {
   }
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** fetch with retries: right after switching back from the wallet app, Android can briefly fail DNS lookups. */
+async function fetchRetry(url: string, init: RequestInit, tries = 4): Promise<Response> {
+  let last: unknown;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, init);
+      if (res.status >= 500 && i < tries - 1) { await sleep(700 * (i + 1)); continue; }
+      return res;
+    } catch (e) {
+      last = e;
+      await sleep(700 * (i + 1));
+    }
+  }
+  throw new Error(`Network unavailable, please try again (${last instanceof Error ? last.message.slice(0, 60) : 'no connection'})`);
+}
+
 async function get<T = any>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}${path}`, { headers: { accept: 'application/json', ...HEADER } });
+  const res = await fetchRetry(`${BASE}${path}`, { headers: { accept: 'application/json', ...HEADER } });
   if (!res.ok) throw new ApiError(res.status, `Coingecko ${res.status} on ${path.split('?')[0]}`);
   return res.json() as Promise<T>;
 }
